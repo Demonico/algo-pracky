@@ -13,3 +13,8 @@ members = [
     "euler",
     "aoc",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

@@ -8,3 +8,8 @@ dependencies = ["common"]
 
 [tool.uv.sources]
 common = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

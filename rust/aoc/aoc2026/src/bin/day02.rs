@@ -3,14 +3,10 @@ const COLOR_MAX: &str = "rvbgyo";
 
 fn part1(input: &str) -> i32 {
     let mut dist: i32 = 0;
-    let start = input.chars().nth(0).unwrap();
-    dist += if start == 'r' {
-        6
-    } else {
-        COLORS.find(start).unwrap() as i32
-    };
-
-    for (curr, next) in input.chars().zip(input.chars().skip(1)) {
+    let mut program = String::from("r");
+    program += input;
+    dist += 0;
+    for (curr, next) in program.chars().zip(input.chars()) {
         let current_position = COLORS.find(curr).unwrap() as i32;
         let next_position = COLORS.find(next).unwrap() as i32;
         let next_step = next_position - current_position;

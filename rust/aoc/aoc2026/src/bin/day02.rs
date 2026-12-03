@@ -1,44 +1,26 @@
 const COLORS: &str = "roygbv";
-const COLOR_MAX: &str = "rvbgyo";
+const MAXIMIZING_ORDER: &str = "rvbgyo";
 
-fn part1(input: &str) -> i32 {
-    let mut dist: i32 = 0;
-    let mut program = String::from("r");
-    program += input;
-    dist += 0;
-    for (curr, next) in program.chars().zip(input.chars()) {
-        let current_position = COLORS.find(curr).unwrap() as i32;
-        let next_position = COLORS.find(next).unwrap() as i32;
-        let next_step = next_position - current_position;
-        dist += if next_step > 0 {
-            next_step
-        } else {
-            next_step + 6
-        };
-    }
-
-    dist
+fn position(color: char) -> u32 {
+    COLORS.find(color).expect("unknown color") as u32
 }
 
-fn part2(input: &str) -> i32 {
-    let mut freq = [0; COLORS.len()];
-    for char in input.chars() {
-        freq[COLORS.find(char).unwrap()] += 1;
-    }
-    let mut dist: i32 = 0;
-    let mut max_order = String::new();
-    for char in COLOR_MAX.chars() {
-        let count = freq[COLORS.find(char).unwrap()];
-        if count > 0 {
-            max_order.push_str(&char.to_string());
-            dist += (count - 1) * 6;
-        }
-    }
-    dist + part1(&max_order)
+fn part1(input: &str) -> u32 {
+    let previous = std::iter::once('r').chain(input.chars());
+    previous
+        .zip(input.chars())
+        .map(|(from, to)| (position(to) + 5 - position(from)) % 6 + 1)
+        .sum()
+}
+
+fn part2(input: &str) -> u32 {
+    let mut colors: Vec<char> = input.chars().collect();
+    colors.sort_by_key(|&color| MAXIMIZING_ORDER.find(color));
+    part1(&String::from_iter(colors))
 }
 
 fn main() -> std::io::Result<()> {
-    let input = std::io::read_to_string(std::io::stdin())?;
+    let input: &str = include_str!(concat!(env!("AOC_INPUT_DIR"), "/2026/day02.txt"));
     println!("{}", part1(&input));
     println!("{}", part2(&input));
     Ok(())

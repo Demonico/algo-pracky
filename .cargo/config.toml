@@ -1,0 +1,2 @@
+[env]
+AOC_INPUT_DIR = { value = "inputs/aoc", relative = true }

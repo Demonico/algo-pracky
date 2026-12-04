@@ -59,8 +59,8 @@ fn part2(forest: &Forest) -> usize {
 }
 
 fn main() -> std::io::Result<()> {
-    let text = std::io::read_to_string(std::io::stdin())?;
-    let mut lines = text.lines();
+    let file: &str = include_str!(concat!(env!("AOC_INPUT_DIR"), "/2026/day03.txt"));
+    let mut lines = file.lines();
     let input = parse_input(&mut lines);
     let forest: Forest = find_trees(&input);
     println!("{}", part1(&forest));

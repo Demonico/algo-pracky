@@ -1,3 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["aoc/aoc2024", "aoc/aoc2026","common", "euler/euler0050", "leetcode/lc-recent"]
+
+[workspace.dependencies]
+itertools = "0.15.0"

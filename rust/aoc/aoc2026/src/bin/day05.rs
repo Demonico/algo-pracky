@@ -30,6 +30,10 @@ impl Button {
             Button::Bksp => value / 10,
         }
     }
+    fn press(&self, value: u64) -> u64 {
+        let result = self.apply(value);
+        if result > 9999 { value } else { result }
+    }
 }
 
 fn parse_button(token: &str) -> Button {
@@ -52,28 +56,6 @@ fn parse_buttons(line: &str) -> Vec<Button> {
     line.split_whitespace().map(parse_button).collect()
 }
 
-fn generate_sequences(n: usize) -> Vec<Vec<usize>> {
-    let mut all = vec![vec![]];
-    let mut level = vec![vec![]];
-    for _ in 0..3 {
-        let mut next = Vec::new();
-        for seq in &level {
-            for b in 0..n {
-                let mut s = seq.clone();
-                s.push(b);
-                next.push(s);
-            }
-        }
-        all.extend(next.iter().cloned());
-        level = next;
-    }
-    all
-}
-
-fn run_sequence(buttons: &[Button], seq: &[usize]) -> u64 {
-    seq.iter().fold(0, |value, &i| buttons[i].apply(value))
-}
-
 fn to_octal_display(mut n: u64) -> u64 {
     let mut result = 0;
     let mut place = 1;
@@ -85,25 +67,52 @@ fn to_octal_display(mut n: u64) -> u64 {
     result
 }
 
-fn part1(text: &str) -> u64 {
-    /*
-        1. map button indexes to button functions
-        2. generate possible button sequences based on indexes
-        3. apply the buttons to the sequences and store results in a set
-        4. return the sum of the set
-    */
-    let buttons = parse_buttons(text);
-    let sequences: HashSet<u64> = generate_sequences(buttons.len())
-        .iter()
-        .map(|seq| run_sequence(&buttons, seq))
-        .collect();
-    sequences.iter().sum()
+// One round: press every button on every frontier value.
+// Returns only the results that haven't been seen before.
+fn expand(frontier: &[u64], buttons: &[Button], seen: &mut HashSet<u64>) -> Vec<u64> {
+    let mut next = Vec::new();
+    for &value in frontier {
+        for button in buttons {
+            let result = button.press(value);
+            if seen.insert(result) {
+                next.push(result);
+            }
+        }
+    }
+    next
+}
+
+// Repeat rounds up to the press limit and return every value reached.
+fn reachable(buttons: &[Button], max_presses: u32) -> HashSet<u64> {
+    let mut seen = HashSet::from([0]);
+    let mut frontier = vec![0];
+    for _ in 0..max_presses {
+        frontier = expand(&frontier, buttons, &mut seen);
+        if frontier.is_empty() {
+            break;
+        }
+    }
+    seen
+}
+
+/*
+    1. map button indexes to button functions
+    2. generate possible button sequences based on indexes
+    3. apply the buttons to the sequences and store results in a set
+    4. return the sum of the set
+*/
+fn solve(buttons: &[Button], max_presses: u32) -> u64 {
+    reachable(buttons, max_presses).iter().sum()
 }
 
 fn main() -> std::io::Result<()> {
     let file: &str = include_str!(concat!(env!("AOC_INPUT_DIR"), "/2026/day05.txt"));
-    println!("{}", part1(file));
-    // println!("{}", part2(file));
+    let buttons = parse_buttons(file);
+    let part1 = solve(&buttons, 3);
+    println!("{part1}");
+    let part2 = solve(&buttons, u32::MAX);
+    println!("{part2}");
+
     Ok(())
 }
 
@@ -112,11 +121,19 @@ mod tests {
     use super::*;
     const INPUT_DIR: &str = env!("AOC_INPUT_DIR");
 
-    fn read_file(name: &str) -> String {
-        std::fs::read_to_string(format!("{INPUT_DIR}/2026/{name}"))
-            .unwrap_or_else(|e| panic!("could not read {name}: {e}"))
+    fn get_buttons(name: &str) -> Vec<Button> {
+        let file = std::fs::read_to_string(format!("{INPUT_DIR}/2026/{name}"))
+            .unwrap_or_else(|e| panic!("could not read {name}: {e}"));
+        parse_buttons(&file)
     }
 
     #[test]
-    fn test_part1() {assert_eq!(part1(&read_file("day05_example.txt")), 4268)}
+    fn test_part1() {
+        assert_eq!(solve(&get_buttons("day05_example.txt"), 3), 4268)
+    }
+
+    #[test]
+    fn test_part2() {
+        assert_eq!(solve(&get_buttons("day05_example.txt"), u32::MAX), 35332647)
+    }
 }

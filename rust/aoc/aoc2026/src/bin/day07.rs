@@ -1,184 +1,117 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 type Point = (f32, f32);
 type Graph = HashMap<String, Point>;
-
-#[derive(Debug)]
-enum Instruction {
-    From {
-        node: String,
-        base: String,
-        diff: Point,
-    },
-    Between {
-        node: String,
-        a: String,
-        b: String,
-    },
-}
 
 fn parse_diff(diff: &str) -> Point {
     let (a, b) = diff.split_once(',').unwrap();
     (a.trim().parse().unwrap(), b.trim().parse().unwrap())
 }
 
-fn resolve(locations: &mut Graph, mut queue: VecDeque<Instruction>) -> VecDeque<Instruction> {
-    let mut stalled = 0;
-
-    while let Some(instr) = queue.pop_front() {
-        match &instr {
-            Instruction::From { node, base, diff } => {
-                let Some(&(x, y)) = locations.get(base) else {
-                    queue.push_back(instr);
-                    stalled += 1;
-                    if stalled >= queue.len() {
-                        break;
-                    }
-                    continue;
-                };
-                locations.insert(node.clone(), (x + diff.0, y + diff.1));
-            }
-            Instruction::Between { node, a, b } => {
-                let (Some(&pa), Some(&pb)) = (locations.get(a), locations.get(b)) else {
-                    queue.push_back(instr);
-                    stalled += 1;
-                    if stalled >= queue.len() {
-                        break;
-                    }
-                    continue;
-                };
-                locations.insert(node.clone(), ((pa.0 + pb.0) / 2.0, (pa.1 + pb.1) / 2.0));
-            }
-        }
-        stalled = 0;
-    }
-    queue
+struct Row {
+    terms: HashMap<String, f32>,
+    rhs: Point,
 }
 
-fn parse_instructions(file: &str) -> Graph {
-    let mut locations = Graph::new();
-    let mut queue: VecDeque<Instruction> = VecDeque::new();
+const EPS: f32 = 1e-9;
 
-    for line in file.lines() {
-        let raw: Vec<&str> = line.split(' ').collect();
-        let node = raw[0].to_string();
-        match raw[2] {
-            "at" => {
-                locations.insert(node, parse_diff(raw[3]));
-            }
-            "between" => queue.push_back(Instruction::Between {
-                node,
-                a: raw[3].to_string(),
-                b: raw[5].to_string(),
-            }),
-            diff => queue.push_back(Instruction::From {
-                node,
-                base: raw[4].to_string(),
-                diff: parse_diff(diff),
-            }),
-        }
-    }
-    resolve(&mut locations, queue);
-    locations
+fn parse_rows(file: &str) -> Vec<Row> {
+    file.lines()
+        .map(|line| {
+            let raw: Vec<&str> = line.split(' ').collect();
+            let subject = raw[0].to_string();
+            let mut terms: HashMap<String, f32> = HashMap::new();
+            let rhs = match raw[2] {
+                "at" => {
+                    *terms.entry(subject).or_insert(0.0) += 1.0;
+                    parse_diff(raw[3])
+                }
+                "between" => {
+                    *terms.entry(subject).or_insert(0.0) += 2.0;
+                    *terms.entry(raw[3].to_string()).or_insert(0.0) -= 1.0;
+                    *terms.entry(raw[5].to_string()).or_insert(0.0) -= 1.0;
+                    (0.0, 0.0)
+                }
+                diff => {
+                    *terms.entry(subject).or_insert(0.0) += 1.0;
+                    *terms.entry(raw[4].to_string()).or_insert(0.0) -= 1.0;
+                    parse_diff(diff)
+                }
+            };
+            Row { terms, rhs }
+        })
+        .collect()
 }
 
-fn propagate(file: &str) -> (Graph, Vec<String>) {
-    let mut locations = Graph::new();
-    let mut eqs: Vec<Instruction> = Vec::new();
-    let mut defined = std::collections::HashSet::new();
-    let mut referenced = std::collections::HashSet::new();
+// row -= k * other
+fn subtract(row: &mut Row, k: f32, other: &Row) {
+    for (name, c) in &other.terms {
+        *row.terms.entry(name.clone()).or_insert(0.0) -= k * c;
+    }
+    row.rhs.0 -= k * other.rhs.0;
+    row.rhs.1 -= k * other.rhs.1;
+    row.terms.retain(|_, c| c.abs() > EPS);
+}
 
-    for line in file.lines() {
-        let raw: Vec<&str> = line.split(' ').collect();
-        let node = raw[0].to_string();
-        defined.insert(node.clone());
-        match raw[2] {
-            "at" => {
-                locations.insert(node, parse_diff(raw[3]));
-            }
-            "between" => {
-                referenced.insert(raw[3].to_string());
-                referenced.insert(raw[5].to_string());
-                eqs.push(Instruction::Between {
-                    node,
-                    a: raw[3].to_string(),
-                    b: raw[5].to_string(),
-                });
-            }
-            diff => {
-                referenced.insert(raw[4].to_string());
-                eqs.push(Instruction::From {
-                    node,
-                    base: raw[4].to_string(),
-                    diff: parse_diff(diff),
-                });
+fn eliminate(rows: Vec<Row>) -> HashMap<String, Row> {
+    let mut pivots: HashMap<String, Row> = HashMap::new();
+
+    for mut row in rows {
+        row.terms.retain(|_, c| c.abs() > EPS);
+
+        // substitute out every variable that already has a pivot row
+        let present: Vec<String> = row.terms.keys().cloned().collect();
+        for name in present {
+            let k = match row.terms.get(&name) {
+                Some(&k) => k,
+                None => continue,
+            };
+            if let Some(p) = pivots.get(&name) {
+                subtract(&mut row, k, p);
             }
         }
-    }
 
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for eq in &eqs {
-            match eq {
-                Instruction::From { node, base, diff } => {
-                    match (locations.get(node).copied(), locations.get(base).copied()) {
-                        (None, Some(b)) => {
-                            locations.insert(node.clone(), (b.0 + diff.0, b.1 + diff.1));
-                            changed = true;
-                        }
-                        (Some(n), None) => {
-                            locations.insert(base.clone(), (n.0 - diff.0, n.1 - diff.1));
-                            changed = true;
-                        }
-                        _ => {}
-                    }
-                }
-                Instruction::Between { node, a, b } => {
-                    let found = (
-                        locations.get(node).copied(),
-                        locations.get(a).copied(),
-                        locations.get(b).copied(),
-                    );
-                    match found {
-                        (None, Some(pa), Some(pb)) => {
-                            locations.insert(node.clone(), ((pa.0 + pb.0) / 2.0, (pa.1 + pb.1) / 2.0));
-                            changed = true;
-                        }
-                        (Some(pn), Some(pa), None) => {
-                            locations.insert(b.clone(), (2.0 * pn.0 - pa.0, 2.0 * pn.1 - pa.1));
-                            changed = true;
-                        }
-                        (Some(pn), None, Some(pb)) => {
-                            locations.insert(a.clone(), (2.0 * pn.0 - pb.0, 2.0 * pn.1 - pb.1));
-                            changed = true;
-                        }
-                        _ => {}
-                    }
-                }
-            }
+        // pick a pivot variable and scale the row so its coefficient is 1
+        let Some(pivot_name) = row.terms.keys().min().cloned() else { continue };
+        let c = row.terms[&pivot_name];
+        for v in row.terms.values_mut() {
+            *v /= c;
         }
-    }
+        row.rhs = (row.rhs.0 / c, row.rhs.1 / c);
 
-    // names that appear in an instruction but never have a line of their own
-    let mut missing: Vec<String> = referenced
-        .difference(&defined)
-        .filter(|n| locations.contains_key(*n))
-        .cloned()
-        .collect();
-    missing.sort();
-    (locations, missing)
+        // remove the new pivot variable from every existing pivot row
+        let names: Vec<String> = pivots.keys().cloned().collect();
+        for name in names {
+            let k = match pivots[&name].terms.get(&pivot_name) {
+                Some(&k) => k,
+                None => continue,
+            };
+            let p = pivots.get_mut(&name).unwrap();
+            subtract(p, k, &row);
+        }
+        pivots.insert(pivot_name, row);
+    }
+    pivots
+}
+
+// a node is determined when its row mentions nothing but itself
+fn determined(pivots: &HashMap<String, Row>) -> Graph {
+    pivots
+        .iter()
+        .filter(|(name, row)| row.terms.len() == 1 && row.terms.contains_key(*name))
+        .map(|(name, row)| (name.clone(), row.rhs))
+        .collect()
 }
 
 fn main() {
     let file: &str = include_str!(concat!(env!("AOC_INPUT_DIR"), "/2026/day07.txt"));
-    let locations = parse_instructions(file);
+    let locations = determined(&eliminate(parse_rows(file)));
+
     let part1 = locations.get("SHOVEL").unwrap();
     println!("{part1:?}");
-    let (graph, missing) = propagate(&file);
-    let part2 = graph.get("JHH");
+
+    let part2 = locations.get("X").unwrap();
     println!("{part2:?}");
-    // println!("{graph:?}");
 
 }
 
@@ -194,9 +127,11 @@ mod tests {
 
     #[test]
     fn test_part1() {
-        let graph = parse_instructions(&read_file("day07_example.txt"));
-        let point = graph.get("SHOVEL").unwrap();
+        let file = read_file("day07_example.txt");
+        let locations = determined(&eliminate(parse_rows(&file)));
+        let point = locations.get("SHOVEL").unwrap();
         assert_eq!(point.0, 10185.0);
         assert_eq!(point.1, 13797.0);
     }
+
 }

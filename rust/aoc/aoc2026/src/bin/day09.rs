@@ -150,7 +150,7 @@ fn repair_cell(g: &[Vec<Cell>], r: usize, c: usize) -> u8 {
     }
 }
 
-fn repair_board(g: &mut [Vec<Cell>], trail: &mut Vec<(usize, usize)>) -> bool {
+fn repair_board(g: &mut [Vec<Cell>]) -> bool {
     // seed with only the cells that are repairable right now
     let mut queue: VecDeque<(usize, usize)> = (0..g.len())
         .flat_map(|r| (0..g[r].len()).map(move |c| (r, c)))
@@ -168,7 +168,6 @@ fn repair_board(g: &mut [Vec<Cell>], trail: &mut Vec<(usize, usize)>) -> bool {
         }
 
         g[r][c] = Cell::Trace(mask);
-        trail.push((r, c));
 
         // a new trace changes what its damaged neighbors know
         for &(dr, dc, _, _) in &DIRS {
@@ -363,7 +362,7 @@ fn propagate(
 }
 
 fn solve1(mainboard: &mut Mainboard) -> usize {
-    repair_board(mainboard, &mut Vec::new());
+    repair_board(mainboard);
     print_board(&mainboard)
 }
 

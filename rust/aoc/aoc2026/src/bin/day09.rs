@@ -253,8 +253,6 @@ fn print_board(board: &Mainboard) -> usize {
 
 
 /// The still-damaged cell with the fewest shapes left that could fit it, if any.
-/// Branching on this one first (rather than wherever a path walk happens to
-/// land next) keeps the search from wandering deep before it can fail fast.
 fn most_constrained(g: &[Vec<Cell>]) -> Option<(usize, usize, Vec<u8>)> {
     let mut best: Option<(usize, usize, Vec<u8>)> = None;
     for r in 0..g.len() {
@@ -271,14 +269,9 @@ fn most_constrained(g: &[Vec<Cell>]) -> Option<(usize, usize, Vec<u8>)> {
     best
 }
 
-/// Repeatedly propagate forced repairs, then guess the most constrained
-/// remaining cell and backtrack on contradiction, until nothing is damaged.
-///
-/// Every placed cell is linked into `dsu`, which rejects any shape that would
-/// close a loop before it covers the whole board. Since every cell ends up
-/// with exactly two connections, ruling that out for every placement all the
-/// way through guarantees the final board is a single loop covering every
-/// cell -- there's no need to separately walk it to confirm that.
+/// Propagate forced repairs, guess the most constrained cell, backtrack on
+/// contradiction. `dsu` rejects any shape that closes a loop too early, so a
+/// fully repaired board is guaranteed to be a single loop.
 fn solve_loop(g: &mut Mainboard) -> bool {
     let total = g.iter().flatten().filter(|&&c| c != Cell::Wall).count();
     let mut dsu = Dsu::new(g.len() * g[0].len());

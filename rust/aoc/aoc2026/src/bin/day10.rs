@@ -1,5 +1,5 @@
-use std::collections::{HashSet, VecDeque};
-use std::os::macos::raw::stat;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 
 #[derive(Debug)]
 struct Region {
@@ -88,28 +88,59 @@ fn move_to_shelter(region: &Region) -> usize {
 
 fn broadcast(region: &Region) -> Option<usize> {
     let w = region.width as isize;
-    let start = region.robots.clone();
-    let mut seen = HashSet::new();
+    let dirs = [-1, 1, -w, w];
+
+    // distance from every cell to its shelter, one BFS from all shelters at once
+    let mut to_shelter = vec![usize::MAX; region.is_wall.len()];
     let mut queue = VecDeque::new();
-
-    seen.insert(start.clone());
-    queue.push_back((start, 0usize));
-
-    while let Some((state, d)) = queue.pop_front() {
-        if state.iter().all(|&point| region.is_shelter[point]) {
-            return Some(d);
+    for (cell, &is_s) in region.is_shelter.iter().enumerate() {
+        if is_s {
+            to_shelter[cell] = 0;
+            queue.push_back(cell);
         }
+    }
+    while let Some(cell) = queue.pop_front() {
+        for delta in dirs {
+            let np = (cell as isize + delta) as usize;
+            if !region.is_wall[np] && to_shelter[np] == usize::MAX {
+                to_shelter[np] = to_shelter[cell] + 1;
+                queue.push_back(np);
+            }
+        }
+    }
 
-        for delta in [-1, 1, -w, w] {
+    // lower bound on instructions still needed: the farthest robot
+    let h = |state: &Vec<usize>| state.iter().map(|&p| to_shelter[p]).max().unwrap_or(0);
+
+    let start = region.robots.clone();
+    let h0 = h(&start);
+    if h0 == usize::MAX {
+        return None;
+    }
+
+    let mut best: HashMap<Vec<usize>, usize> = HashMap::new();
+    let mut heap = BinaryHeap::new();
+    best.insert(start.clone(), 0);
+    heap.push(Reverse((h0, 0usize, start)));
+
+    while let Some(Reverse((_, g, state))) = heap.pop() {
+        if state.iter().all(|&p| region.is_shelter[p]) {
+            return Some(g);
+        }
+        if g > best[&state] {
+            continue; // stale entry
+        }
+        for delta in dirs {
             let next: Vec<usize> = state
                 .iter()
-                .map(|&point| {
-                    let np = (point as isize + delta) as usize;
-                    if region.is_wall[np] { point } else { np } // blocked so don't move
+                .map(|&p| {
+                    let np = (p as isize + delta) as usize;
+                    if region.is_wall[np] { p } else { np } // blocked so don't move
                 })
                 .collect();
-            if seen.insert(next.clone()) {
-                queue.push_back((next, d + 1))
+            if best.get(&next).map_or(true, |&b| g + 1 < b) {
+                best.insert(next.clone(), g + 1);
+                heap.push(Reverse((g + 1 + h(&next), g + 1, next)));
             }
         }
     }

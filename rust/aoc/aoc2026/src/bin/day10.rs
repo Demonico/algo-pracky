@@ -86,34 +86,58 @@ fn move_to_shelter(region: &Region) -> usize {
     walked
 }
 
-fn broadcast(region: &Region) -> Option<usize> {
+// The four instructions as flat-index offsets.
+fn directions(region: &Region) -> [isize; 4] {
     let w = region.width as isize;
-    let dirs = [-1, 1, -w, w];
+    [-1, 1, -w, w]
+}
 
-    // distance from every cell to its shelter, one BFS from all shelters at once
-    let mut to_shelter = vec![usize::MAX; region.is_wall.len()];
+// How many moves each cell is from its shelter (one BFS from all shelters at once).
+fn distances_to_shelter(region: &Region) -> Vec<usize> {
+    let mut dist = vec![usize::MAX; region.is_wall.len()];
     let mut queue = VecDeque::new();
     for (cell, &is_s) in region.is_shelter.iter().enumerate() {
         if is_s {
-            to_shelter[cell] = 0;
+            dist[cell] = 0;
             queue.push_back(cell);
         }
     }
     while let Some(cell) = queue.pop_front() {
-        for delta in dirs {
+        for delta in directions(region) {
             let np = (cell as isize + delta) as usize;
-            if !region.is_wall[np] && to_shelter[np] == usize::MAX {
-                to_shelter[np] = to_shelter[cell] + 1;
+            if !region.is_wall[np] && dist[np] == usize::MAX {
+                dist[np] = dist[cell] + 1;
                 queue.push_back(np);
             }
         }
     }
+    dist
+}
 
-    // lower bound on instructions still needed: the farthest robot
-    let h = |state: &Vec<usize>| state.iter().map(|&p| to_shelter[p]).max().unwrap_or(0);
+// Send one instruction to every robot. A blocked robot stays put.
+fn apply(region: &Region, state: &[usize], delta: isize) -> Vec<usize> {
+    state
+        .iter()
+        .map(|&p| {
+            let np = (p as isize + delta) as usize;
+            if region.is_wall[np] { p } else { np }
+        })
+        .collect()
+}
 
+fn all_sheltered(region: &Region, state: &[usize]) -> bool {
+    state.iter().all(|&p| region.is_shelter[p])
+}
+
+// At least this many more instructions are needed: the farthest robot's distance.
+fn lower_bound(state: &[usize], to_shelter: &[usize]) -> usize {
+    state.iter().map(|&p| to_shelter[p]).max().unwrap_or(0)
+}
+
+fn broadcast(region: &Region) -> Option<usize> {
+    let to_shelter = distances_to_shelter(region);
     let start = region.robots.clone();
-    let h0 = h(&start);
+    let h0 = lower_bound(&start, &to_shelter);
     if h0 == usize::MAX {
         return None;
     }
@@ -124,23 +148,18 @@ fn broadcast(region: &Region) -> Option<usize> {
     heap.push(Reverse((h0, 0usize, start)));
 
     while let Some(Reverse((_, g, state))) = heap.pop() {
-        if state.iter().all(|&p| region.is_shelter[p]) {
+        if all_sheltered(region, &state) {
             return Some(g);
         }
         if g > best[&state] {
             continue; // stale entry
         }
-        for delta in dirs {
-            let next: Vec<usize> = state
-                .iter()
-                .map(|&p| {
-                    let np = (p as isize + delta) as usize;
-                    if region.is_wall[np] { p } else { np } // blocked so don't move
-                })
-                .collect();
+        for delta in directions(region) {
+            let next = apply(region, &state, delta);
             if best.get(&next).map_or(true, |&b| g + 1 < b) {
                 best.insert(next.clone(), g + 1);
-                heap.push(Reverse((g + 1 + h(&next), g + 1, next)));
+                let f = g + 1 + lower_bound(&next, &to_shelter);
+                heap.push(Reverse((f, g + 1, next)));
             }
         }
     }

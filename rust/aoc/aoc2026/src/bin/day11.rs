@@ -37,13 +37,39 @@ fn cond_ok(inst: &Instruction, acc: isize) -> bool {
     }
 }
 
-fn undo(inst: &Instruction, acc: isize) -> Vec<isize> {
+fn clip((a, b): (isize, isize), (c, d): (isize, isize)) -> Option<(isize, isize)> {
+    let (lo, hi) = (a.max(c), b.min(d));
+    (lo <= hi).then_some((lo, hi))
+}
+
+fn undo_range(inst: &Instruction, (lo, hi): (isize, isize)) -> Vec<(isize, isize)> {
+    let (pass, fail) = match inst.condition {
+        Some(('<', y)) => ((isize::MIN, y - 1), Some((y, isize::MAX))),
+        Some(('>', y)) => ((y + 1, isize::MAX), Some((isize::MIN, y))),
+        _ => ((isize::MIN, isize::MAX), None),
+    };
+
+    let prev = if inst.subtract_from {
+        (inst.instruction - hi, inst.instruction - lo)
+    } else {
+        (lo - inst.instruction, hi - inst.instruction)
+    };
+
     let mut out = vec![];
-    // it ran, so undo the math, and the old value must have passed the condition
-    let prev = if inst.subtract_from { inst.instruction - acc } else { acc - inst.instruction };
-    if cond_ok(inst, prev) { out.push(prev); }
-    // it was skipped, so the value is unchanged, and it must have failed the condition
-    if !cond_ok(inst, acc) && !out.contains(&acc) { out.push(acc); }
+    out.extend(clip(prev, pass));                              // it ran
+    if let Some(f) = fail { out.extend(clip((lo, hi), f)); }   // it was skipped
+    out
+}
+
+fn merge(mut r: Vec<(isize, isize)>) -> Vec<(isize, isize)> {
+    r.sort();
+    let mut out: Vec<(isize, isize)> = vec![];
+    for (lo, hi) in r {
+        match out.last_mut() {
+            Some(last) if lo <= last.1 + 1 => last.1 = last.1.max(hi),
+            _ => out.push((lo, hi)),
+        }
+    }
     out
 }
 
@@ -60,11 +86,11 @@ fn part1(item_id: isize, instructions: Vec<Instruction>) -> isize {
 }
 
 fn part2(item_id: isize, instructions: Vec<Instruction>) -> isize {
-    let mut cands = vec![item_id];
+    let mut ranges = vec![(item_id, item_id)];
     for inst in instructions.iter().rev() {
-        cands = cands.iter().flat_map(|&a| undo(inst, a)).collect();
+        ranges = merge(ranges.iter().flat_map(|&r| undo_range(inst, r)).collect());
     }
-    cands.len() as isize
+    ranges.iter().map(|(lo, hi)| hi - lo + 1).sum()
 }
 
 fn main() -> std::io::Result<()> {

@@ -1,5 +1,5 @@
-def parse_input(file_text: str) -> list[list[int]]:
-    return [[int(n) for n in list(row)] for row in file_text.splitlines()]
+def parse_input(file_text: str) -> list[str]:
+    return [row for row in file_text.splitlines()]
 
 
 def highest_joltage(battery: list[int]) -> int:
@@ -16,14 +16,19 @@ def highest_joltage(battery: list[int]) -> int:
     return res
 
 
-def puzzle_one_sol(batteries: list[list[int]]) -> int:
+def part1(lines: list[str]) -> int:
+    batteries = [[int(n) for n in line] for line in lines]
     return sum([highest_joltage(x) for x in batteries])
 
+
+def part2(lines: list[str]) -> int:
+    # batteries = [lsit(n) for n in lines]
+    pass
 
 if __name__ == "__main__":
     from common.aoc_puzzle_input import read_input
 
     test_input = parse_input(read_input(__file__, example=True))
     input = parse_input(read_input(__file__))
-    assert puzzle_one_sol(test_input) == 357
-    print(puzzle_one_sol(input))
+    assert part1(test_input) == 357
+    print(part1(input))
